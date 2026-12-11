@@ -1,0 +1,8 @@
+node_modules/
+.next/
+out/
+test-results/
+playwright-report/
+*.tsbuildinfo
+kilnhouse-production.tar.gz
+.git.failed-deploy-backup/
