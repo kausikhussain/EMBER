@@ -28,4 +28,8 @@ export const beers: Beer[] = [
 ];
 
 export const formatINR = (value: number) => `₹${new Intl.NumberFormat("en-IN").format(value)}`;
-export const packPrice = (subtotal: number) => Math.ceil((subtotal * 0.88 + 1) / 10) * 10 - 1;
+/** 12% off, rounded up to the next price ending in 9, using whole-rupee integer arithmetic. */
+export const packPrice = (subtotal: number) => {
+  if (!Number.isSafeInteger(subtotal) || subtotal <= 0) return 0;
+  return Math.ceil((subtotal * 88 + 100) / 1000) * 10 - 1;
+};

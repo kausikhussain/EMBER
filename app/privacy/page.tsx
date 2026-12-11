@@ -1,0 +1,5 @@
+import Link from "next/link";
+
+export default function PrivacyPage() {
+  return <main className="info-page"><Link href="/" className="info-page__back">Kilnhouse · Back to the story</Link><p className="info-page__label">THE SMALL PRINT</p><h1>Privacy, <em>plainly.</em></h1><p>Kilnhouse is a fictional portfolio concept. There is no account, checkout, order form, or active newsletter on this site.</p><h2>Your demo cart</h2><p>Your selections are stored in your browser’s local storage so they can remain after a refresh. They are not sent to a Kilnhouse server. You can remove them through the cart or by clearing this site’s browser storage.</p><h2>Fonts and hosting</h2><p>The site requests typefaces from Google Fonts, which may receive your network information when your browser loads them. Hosting providers may process technical request information to serve and secure the site.</p><h2>Before real use</h2><p>If this concept becomes a real service, the operator must provide its identity, contact information, and a reviewed privacy notice covering the services it actually uses.</p></main>;
+}

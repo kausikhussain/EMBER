@@ -3,14 +3,15 @@
 ## Completed and verified
 
 - Static Next export builds successfully.
-- Six product records, cart persistence, quantity updates, pack price rounding, responsive navigation, and meaningful DOM fallbacks are implemented.
+- Six product records, validated cart persistence, quantity updates, accurately discounted pack lines, responsive navigation, and DOM fallbacks are implemented.
 - Real payment, order confirmation, mailing-list claims, business identity, contact details, and social links are explicitly avoided.
 
 ## Awaiting configuration
 
 - Optional email provider/serverless endpoint and privacy policy.
-- Open Graph image and any final approved brand asset.
+- Any final approved brand asset or replacement for the concept social image.
 - Cloudflare headers/caching policy tuned to final assets.
+- Physical-device Safari and Android profiling, and broader accessibility and performance audits.
 
 ## Requires owner action
 
