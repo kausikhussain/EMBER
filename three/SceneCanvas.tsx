@@ -2,7 +2,7 @@
 
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Environment, Lightformer } from "@react-three/drei";
-import { Component, useEffect, useMemo, useRef, useState, type ErrorInfo, type ReactNode, type RefObject } from "react";
+import { Component, useCallback, useEffect, useMemo, useRef, useState, type ErrorInfo, type ReactNode, type RefObject } from "react";
 import * as THREE from "three";
 import type { Beer } from "@/data/beers";
 
@@ -13,13 +13,15 @@ const clamp = THREE.MathUtils.clamp;
 const smooth = THREE.MathUtils.smoothstep;
 
 /** Artwork is authored here rather than fetched, so the product never depends on an unlicensed model or image. */
-function makeLabel(beer: Beer) {
+function makeLabel(beer: Beer, compact: boolean) {
   const canvas = document.createElement("canvas");
-  canvas.width = 2048;
-  canvas.height = 1024;
+  const resolution = compact ? .5 : 1;
+  canvas.width = 2048 * resolution;
+  canvas.height = 1024 * resolution;
   const c = canvas.getContext("2d")!;
+  c.scale(resolution, resolution);
   c.fillStyle = beer.label;
-  c.fillRect(0, 0, canvas.width, canvas.height);
+  c.fillRect(0, 0, 2048, 1024);
 
   // Whole-number pattern repeats keep the artwork seamless around the cylinder.
   c.save();
@@ -108,13 +110,15 @@ function makeLabel(beer: Beer) {
   c.font = "bold 20px Arial, sans-serif"; c.letterSpacing = "4px";
   c.fillText("A LITTLE LOUDER BY DESIGN", centre, 929);
   // Back-label text appears when the same cylinder turns in the reading stage.
-  c.textAlign = "left"; c.letterSpacing = "1px"; c.fillStyle = ink; c.font = "bold 26px Arial";
-  for (const x of [65, 1600]) {
+  c.textAlign = "left"; c.letterSpacing = "1px"; c.fillStyle = ink; c.font = "bold 34px Arial";
+  // Draw the same clipped panel at both edges so it joins into one panel at the UV seam.
+  for (const x of [-245, 1803]) {
+    c.font = "bold 34px Arial";
     c.fillText("KILNHOUSE", x, 180);
-    c.font = "italic 26px Georgia, serif";
+    c.font = "italic 34px Georgia, serif";
     const words = beer.description.split(" "); let line = ""; let y = 245;
-    for (const word of words) { const next = `${line}${word} `; if (c.measureText(next).width > 340) { c.fillText(line, x, y); y += 38; line = `${word} `; } else line = next; }
-    c.fillText(line, x, y); c.font = "bold 25px Arial"; c.fillText(`${beer.abv} ABV  /  ${beer.ibu} IBU`, x, 720);
+    for (const word of words) { const next = `${line}${word} `; if (c.measureText(next).width > 470) { c.fillText(line, x, y); y += 46; line = `${word} `; } else line = next; }
+    c.fillText(line, x, y); c.font = "bold 30px Arial"; c.fillText(`${beer.abv} ABV  /  ${beer.ibu} IBU`, x, 720);
   }
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
@@ -122,7 +126,7 @@ function makeLabel(beer: Beer) {
   return texture;
 }
 
-function Drops({ rig }: { rig: RefObject<StoryRig> }) {
+function Drops({ rig, reduced }: { rig: RefObject<StoryRig>; reduced: boolean }) {
   const ref = useRef<THREE.InstancedMesh>(null);
   const material = useRef<THREE.MeshPhysicalMaterial>(null);
   useEffect(() => {
@@ -143,7 +147,7 @@ function Drops({ rig }: { rig: RefObject<StoryRig> }) {
   useFrame((_, delta) => {
     if (!ref.current || !material.current) return;
     const visible = rig.current.stage === "cold" || rig.current.stage === "pour";
-    material.current.opacity = THREE.MathUtils.damp(material.current.opacity, visible ? .8 : 0, 4, delta);
+    material.current.opacity = reduced ? (visible ? .8 : 0) : THREE.MathUtils.damp(material.current.opacity, visible ? .8 : 0, 4, delta);
     ref.current.visible = material.current.opacity > .01;
   });
   return <instancedMesh ref={ref} args={[undefined, undefined, 120]} visible={false}>
@@ -152,32 +156,86 @@ function Drops({ rig }: { rig: RefObject<StoryRig> }) {
   </instancedMesh>;
 }
 
-function Can({ beer, rig, canRef }: { beer: Beer; rig: RefObject<StoryRig>; canRef: RefObject<THREE.Group | null> }) {
-  const { size } = useThree();
-  const label = useMemo(() => makeLabel(beer), [beer]);
+type CanPose = { x: number; y: number; z: number; scale: number; rx: number; ry: number; rz: number };
+type RangeTarget = { x: number; y: number; height: number; landing: number; available: boolean };
+const previousStage: Record<StoryStage, StoryStage> = { hero: "hero", dive: "hero", read: "dive", flavour: "read", cold: "flavour", pour: "cold", range: "pour", shop: "range", footer: "shop" };
+
+function setPose(pose: CanPose, stage: StoryStage, progress: number, phone: boolean, time: number, range: RangeTarget, worldWidth: number, worldHeight: number, reduced: boolean) {
+  pose.x = 0; pose.y = .05 + (reduced ? 0 : Math.sin(time * 1.1) * .035); pose.z = 0;
+  pose.scale = .88; pose.rx = .04; pose.ry = -.12 + (reduced ? 0 : Math.sin(time * .55) * .045); pose.rz = -.12;
+  if (stage === "dive") { pose.x = phone ? .6 : 1.05; pose.y = phone ? -1.08 + progress * .08 : -.08 + progress * .18; pose.scale = phone ? .64 : .92; pose.rx = .3; pose.ry = .22; pose.rz = -.34; }
+  if (stage === "read") { pose.x = phone ? .78 : 2.4; pose.y = phone ? -1.12 : -.12; pose.scale = phone ? .7 : 1.1; pose.ry = Math.PI; pose.rx = 0; pose.rz = .04; }
+  if (stage === "flavour") { pose.y = phone ? -.34 : .03; pose.scale = phone ? .66 : .95; pose.ry = -.06; pose.rz = reduced ? 0 : Math.sin(time * .7) * .025; }
+  if (stage === "cold") { pose.x = phone ? -.42 : 0; pose.y = phone ? .48 : .1; pose.scale = phone ? .66 : .94; pose.ry = .05; pose.rz = 0; }
+  if (stage === "pour") { pose.x = phone ? .73 : 1.25; pose.y = phone ? .65 : 1.18; pose.scale = phone ? .3 : .75; pose.ry = -.1; pose.rz = smooth(progress, .04, .38) * 1.18; }
+  if (stage === "range") {
+    // The target is measured on scroll, not in the render loop. It follows the
+    // real active card as the line-up moves through the viewport.
+    pose.x = range.available ? range.x * worldWidth : 0;
+    pose.y = range.available ? range.y * worldHeight : -8;
+    pose.scale = range.available ? range.height * worldHeight / 3.55 : .01;
+    pose.ry = 0; pose.rx = 0; pose.rz = 0;
+  }
+  if (stage === "shop" || stage === "footer") { pose.y = -8; pose.z = -5; pose.scale = .1; }
+  if (phone && stage !== "pour" && stage !== "range") { pose.scale *= .7; if (stage === "hero") pose.y = -.34; }
+}
+
+function Can({ beer, rig, canRef, reduced }: { beer: Beer; rig: RefObject<StoryRig>; canRef: RefObject<THREE.Group | null>; reduced: boolean }) {
+  const { size, viewport } = useThree();
+  const phone = size.width <= 900;
+  const label = useMemo(() => makeLabel(beer, phone), [beer, phone]);
   const target = useMemo(() => new THREE.Vector3(), []);
+  const range = useRef<RangeTarget>({ x: 0, y: 0, height: 0, landing: 0, available: false });
+  const hiddenCan = useRef<HTMLElement | null>(null);
+  const fromPose = useMemo<CanPose>(() => ({ x: 0, y: 0, z: 0, scale: 1, rx: 0, ry: 0, rz: 0 }), []);
+  const toPose = useMemo<CanPose>(() => ({ x: 0, y: 0, z: 0, scale: 1, rx: 0, ry: 0, rz: 0 }), []);
   useEffect(() => () => label.dispose(), [label]);
+  useEffect(() => {
+    let frame = 0;
+    const restore = () => { if (hiddenCan.current) hiddenCan.current.style.visibility = ""; hiddenCan.current = null; };
+    const measure = () => {
+      frame = 0;
+      if (rig.current.stage !== "range") { range.current.available = false; restore(); return; }
+      const element = document.querySelector<HTMLElement>(".product-card--active .product-card__face .mini-can");
+      if (hiddenCan.current && element !== hiddenCan.current) restore();
+      const rect = element?.getBoundingClientRect();
+      if (!element || !rect || rect.width === 0 || rect.height === 0) { range.current.available = false; return; }
+      const rangeTop = document.getElementById("range")?.getBoundingClientRect().top ?? window.innerHeight;
+      range.current = { x: (rect.left + rect.width / 2) / window.innerWidth - .5, y: .5 - (rect.top + rect.height / 2) / window.innerHeight, height: rect.height / window.innerHeight, landing: clamp((.46 - rangeTop / window.innerHeight) / .46, 0, 1), available: true };
+      if (!reduced && hiddenCan.current !== element) { element.style.visibility = "hidden"; hiddenCan.current = element; }
+    };
+    const schedule = () => { if (!frame) frame = requestAnimationFrame(measure); };
+    window.addEventListener("scroll", schedule, { passive: true });
+    window.addEventListener("resize", schedule);
+    const observer = new MutationObserver(schedule);
+    const root = document.getElementById("range");
+    if (root) observer.observe(root, { subtree: true, attributes: true, attributeFilter: ["class"] });
+    schedule();
+    return () => { window.removeEventListener("scroll", schedule); window.removeEventListener("resize", schedule); observer.disconnect(); cancelAnimationFrame(frame); restore(); };
+  }, [beer.id, reduced, rig]);
   useFrame(({ clock }, rawDelta) => {
     const node = canRef.current; if (!node) return;
     const delta = Math.min(rawDelta, .05);
     const { stage, progress, scrollVelocity } = rig.current;
-    const phone = size.width < 768;
-    let scale = .88; let rx = .04; let ry = -.12 + Math.sin(clock.elapsedTime * .55) * .045; let rz = -.12;
-    target.set(0, .05 + Math.sin(clock.elapsedTime * 1.1) * .035, 0);
-    if (stage === "dive") { target.set(phone ? .34 : 1.05, -.08 + progress * .18, 0); scale = .92; rx = .3; ry = .22; rz = -.34; }
-    if (stage === "read") { target.set(phone ? .78 : 2.4, phone ? -1.12 : -.12, 0); scale = phone ? .7 : 1.1; ry = Math.PI; rx = 0; rz = .04; }
-    if (stage === "flavour") { target.set(0, .03, 0); scale = .95; ry = -.06; rz = Math.sin(clock.elapsedTime * .7) * .025; }
-    if (stage === "cold") { target.set(0, .1, 0); scale = .94; ry = .05; rz = 0; }
-    if (stage === "pour") { target.set(phone ? .73 : 1.25, phone ? .65 : 1.18, 0); scale = phone ? .3 : .75; ry = -.1; rz = smooth(progress, .04, .38) * 1.18; }
-    if (stage === "range") { target.set(0, -8, -3); scale = .3; ry = 0; rz = 0; }
-    if (stage === "shop" || stage === "footer") { target.set(0, -8, -5); scale = .1; }
-    if (phone && stage !== "pour") { scale *= .7; if (stage === "hero") target.y = -.34; }
+    node.visible = !(reduced && stage === "range");
+    const time = clock.elapsedTime;
+    setPose(toPose, stage, reduced ? 1 : progress, phone, time, range.current, viewport.width, viewport.height, reduced);
+    setPose(fromPose, previousStage[stage], 1, phone, time, range.current, viewport.width, viewport.height, reduced);
+    const blend = reduced || stage === "hero" ? 1 : stage === "range" ? smooth(range.current.landing, 0, 1) : smooth(progress, 0, .32);
+    const mix = THREE.MathUtils.lerp;
+    target.set(mix(fromPose.x, toPose.x, blend), mix(fromPose.y, toPose.y, blend), mix(fromPose.z, toPose.z, blend));
+    const scale = mix(fromPose.scale, toPose.scale, blend);
+    const rx = mix(fromPose.rx, toPose.rx, blend), ry = mix(fromPose.ry, toPose.ry, blend), rz = mix(fromPose.rz, toPose.rz, blend);
+    if (reduced) { node.position.copy(target); node.scale.setScalar(scale); node.rotation.set(rx, ry, rz); return; }
     const rate = 1 - Math.exp(-5.5 * delta);
     node.position.lerp(target, rate);
     node.scale.setScalar(THREE.MathUtils.damp(node.scale.x, scale, 5.5, delta));
     node.rotation.x = THREE.MathUtils.damp(node.rotation.x, rx + clamp(Math.abs(scrollVelocity) * .00005, 0, .07), 5.5, delta);
     node.rotation.y = THREE.MathUtils.damp(node.rotation.y, ry, 5.5, delta);
     node.rotation.z = THREE.MathUtils.damp(node.rotation.z, rz, 5.5, delta);
+    if (stage !== "range" && hiddenCan.current) {
+      hiddenCan.current.style.visibility = ""; hiddenCan.current = null;
+    }
   });
   return <group ref={canRef}>
     <mesh rotation={[0, Math.PI, 0]}><cylinderGeometry args={[.79, .79, 3.06, 64, 1, true]} /><meshPhysicalMaterial map={label} metalness={.22} roughness={.27} clearcoat={.65} clearcoatRoughness={.16} /></mesh>
@@ -187,11 +245,11 @@ function Can({ beer, rig, canRef }: { beer: Beer; rig: RefObject<StoryRig>; canR
     <mesh position={[0, 1.805, 0]} rotation={[-Math.PI / 2, 0, 0]}><torusGeometry args={[.625, .025, 12, 64]} /><meshStandardMaterial color="#f6f2e6" metalness={1} roughness={.16} /></mesh>
     <mesh position={[0, 1.81, .01]} rotation={[-Math.PI / 2, 0, -.12]}><torusGeometry args={[.19, .035, 10, 28]} /><meshStandardMaterial color="#aeaca6" metalness={1} roughness={.24} /></mesh>
     <mesh position={[0, -1.72, 0]} rotation={[-Math.PI / 2, 0, 0]}><torusGeometry args={[.71, .025, 10, 64]} /><meshStandardMaterial color="#e8e3d9" metalness={1} roughness={.2} /></mesh>
-    <Drops rig={rig} />
+    <Drops rig={rig} reduced={reduced} />
   </group>;
 }
 
-function Pour({ rig, color, canRef }: { rig: RefObject<StoryRig>; color: string; canRef: RefObject<THREE.Group | null> }) {
+function Pour({ rig, color, canRef, reduced }: { rig: RefObject<StoryRig>; color: string; canRef: RefObject<THREE.Group | null>; reduced: boolean }) {
   const { size } = useThree();
   const glass = useRef<THREE.Group>(null);
   const liquid = useRef<THREE.Mesh>(null);
@@ -208,12 +266,12 @@ function Pour({ rig, color, canRef }: { rig: RefObject<StoryRig>; color: string;
   useEffect(() => () => geometry.dispose(), [geometry]);
   useFrame(({ clock }, rawDelta) => {
     if (!glass.current || !liquid.current || !head.current || !stream.current || !canRef.current) return;
-    const delta = Math.min(rawDelta, .05); const p = rig.current.progress;
+    const p = reduced ? 1 : rig.current.progress;
     const on = rig.current.stage === "pour";
     const fill = on ? smooth(p, .18, .85) : 0;
-    const phone = size.width < 768;
+    const phone = size.width <= 900;
     glass.current.visible = on;
-    stream.current.visible = on && p > .12 && p < .93;
+    stream.current.visible = !reduced && on && p > .12 && p < .93;
     glass.current.position.set(phone ? .76 : -.2, phone ? -.75 : -1.25, 0);
     glass.current.scale.setScalar(phone ? .32 : .86);
     liquid.current.scale.y = Math.max(.01, fill);
@@ -247,7 +305,45 @@ function Pour({ rig, color, canRef }: { rig: RefObject<StoryRig>; color: string;
   </>;
 }
 
-function Scene({ beer, rig }: { beer: Beer; rig: RefObject<StoryRig> }) {
+function DiveLiquid({ beer, rig, reduced }: { beer: Beer; rig: RefObject<StoryRig>; reduced: boolean }) {
+  const { camera, viewport } = useThree();
+  const material = useRef<THREE.ShaderMaterial>(null);
+  const uniforms = useMemo(() => ({ uTime: { value: 0 }, uProgress: { value: 0 }, uColor: { value: new THREE.Color(beer.liquid) } }), []);
+  const bounds = viewport.getCurrentViewport(camera, [0, 0, -2]);
+  useEffect(() => { uniforms.uColor.value.set(beer.liquid); }, [beer.liquid, uniforms]);
+  useFrame(({ clock }) => {
+    if (!material.current) return;
+    const active = rig.current.stage === "dive";
+    uniforms.uProgress.value = active ? (reduced ? 1 : rig.current.progress) : 0;
+    uniforms.uTime.value = reduced ? 0 : clock.elapsedTime;
+    material.current.visible = active && uniforms.uProgress.value > .01;
+  });
+  return <mesh position={[0, 0, -2]} scale={[bounds.width, bounds.height, 1]} frustumCulled={false}>
+    <planeGeometry args={[1, 1]} />
+    <shaderMaterial ref={material} transparent depthWrite={false} uniforms={uniforms} vertexShader={`
+      varying vec2 vUv;
+      void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
+    `} fragmentShader={`
+      varying vec2 vUv;
+      uniform float uTime;
+      uniform float uProgress;
+      uniform vec3 uColor;
+      void main() {
+        float wave = sin(vUv.x * 18.0 + uTime * .65) * .012 + sin(vUv.x * 41.0 - uTime * .8) * .005;
+        float surface = mix(-.08, 1.08, uProgress) + wave;
+        float underwater = 1.0 - smoothstep(surface - .008, surface + .008, vUv.y);
+        float foam = (1.0 - smoothstep(.002, .022, abs(vUv.y - surface))) * smoothstep(.01, .08, uProgress);
+        float shaft = pow(max(0.0, sin(vUv.x * 21.0 + vUv.y * 8.0 + uTime * .25)), 8.0);
+        vec3 color = mix(uColor * .65, uColor * 1.2 + vec3(.08), vUv.y);
+        color += shaft * .12;
+        color = mix(color, vec3(1.0, .91, .73), foam * .8);
+        gl_FragColor = vec4(color, underwater * .16 + foam * .30);
+      }
+    `} />
+  </mesh>;
+}
+
+function Scene({ beer, rig, reduced }: { beer: Beer; rig: RefObject<StoryRig>; reduced: boolean }) {
   const canRef = useRef<THREE.Group>(null);
   return <>
     <ambientLight intensity={.8} />
@@ -255,8 +351,9 @@ function Scene({ beer, rig }: { beer: Beer; rig: RefObject<StoryRig> }) {
     <directionalLight position={[-5, 1, 4]} intensity={1.1} color="#e6f1ff" />
     <pointLight position={[4, 0, -2]} intensity={16} color={beer.accent} distance={10} />
     <Environment resolution={128}><Lightformer form="rect" position={[0, 5, 4]} scale={[8, 5, 1]} intensity={3} /><Lightformer form="rect" position={[-5, 0, 3]} scale={[1.5, 8, 1]} intensity={2} /><Lightformer form="rect" position={[5, 1, 3]} scale={[2, 8, 1]} intensity={3} /></Environment>
-    <Can beer={beer} rig={rig} canRef={canRef} />
-    <Pour rig={rig} color={beer.liquid} canRef={canRef} />
+    <DiveLiquid beer={beer} rig={rig} reduced={reduced} />
+    <Can beer={beer} rig={rig} canRef={canRef} reduced={reduced} />
+    <Pour rig={rig} color={beer.liquid} canRef={canRef} reduced={reduced} />
   </>;
 }
 
@@ -271,19 +368,40 @@ function StaticCan({ beer, hidden }: { beer: Beer; hidden: boolean }) {
   return <div style={{ position: "absolute", top: "25%", left: "50%", width: "min(24vw, 220px)", minWidth: 130, aspectRatio: ".43", transform: "translateX(-50%) rotate(-8deg)", border: "5px solid #d4d0c7", borderRadius: "12% 12% 8% 8%", background: `linear-gradient(110deg,rgba(255,255,255,.4),transparent 25%,${beer.label} 30%,${beer.deep})`, boxShadow: "0 25px 35px #24120e35", color: "#fff4df", display: hidden ? "none" : "grid", placeContent: "center", textAlign: "center", fontFamily: "Arial, sans-serif", fontWeight: 900 }}><span style={{ fontSize: 12, letterSpacing: 3 }}>KILNHOUSE</span><strong style={{ fontSize: "clamp(20px, 4vw, 42px)" }}>{beer.short}</strong><span style={{ fontSize: 11 }}>{beer.style.toUpperCase()}</span></div>;
 }
 
-export function SceneCanvas({ beer, rig }: { beer: Beer; rig: RefObject<StoryRig> }) {
+function SceneFallback({ beer, hidden, onReady }: { beer: Beer; hidden: boolean; onReady: () => void }) {
+  useEffect(() => { onReady(); }, [onReady]);
+  return <StaticCan beer={beer} hidden={hidden} />;
+}
+
+export function SceneCanvas({ beer, rig, onReady }: { beer: Beer; rig: RefObject<StoryRig>; onReady?: () => void }) {
   const [lost, setLost] = useState(false);
   const [asleep, setAsleep] = useState(false);
-  const [pastStory, setPastStory] = useState(false);
+  const [pastRange, setPastRange] = useState(false);
+  const [reduced, setReduced] = useState(false);
+  const notified = useRef(false);
+  const notifyReady = useCallback(() => {
+    if (notified.current) return;
+    notified.current = true;
+    onReady?.();
+  }, [onReady]);
+  useEffect(() => {
+    const preference = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const update = () => setReduced(preference.matches);
+    update(); preference.addEventListener("change", update);
+    return () => preference.removeEventListener("change", update);
+  }, []);
   useEffect(() => {
     let sleepTimer = 0;
     let previouslyPast = false;
+    let previouslyAtRange = false;
     const update = () => {
+      const shop = document.getElementById("shop");
+      const past = !!shop && window.scrollY >= shop.offsetTop - window.innerHeight * .05;
       const range = document.getElementById("range");
-      const past = !!range && window.scrollY >= range.offsetTop - window.innerHeight * .05;
+      const atRange = !!range && window.scrollY >= range.offsetTop - window.innerHeight * .46;
+      if (atRange !== previouslyAtRange) { previouslyAtRange = atRange; setPastRange(atRange); }
       if (past !== previouslyPast) {
         previouslyPast = past;
-        setPastStory(past);
         window.clearTimeout(sleepTimer);
         if (past) sleepTimer = window.setTimeout(() => setAsleep(true), 1300);
         else setAsleep(false);
@@ -297,8 +415,8 @@ export function SceneCanvas({ beer, rig }: { beer: Beer; rig: RefObject<StoryRig
     update();
     return () => { window.clearTimeout(sleepTimer); window.removeEventListener("scroll", update); window.removeEventListener("resize", update); document.removeEventListener("visibilitychange", update); };
   }, []);
-  const fallback = <StaticCan beer={beer} hidden={pastStory} />;
-  return <div className="scene-canvas" aria-hidden="true"><SceneErrorBoundary fallback={fallback}>{lost ? fallback : <Canvas frameloop={asleep ? "never" : "always"} dpr={[1, 1.5]} camera={{ position: [0, .15, 10], fov: 31 }} gl={{ alpha: true, antialias: true, powerPreference: "high-performance" }} fallback={fallback} onCreated={({ gl }) => { gl.domElement.addEventListener("webglcontextlost", (event) => { event.preventDefault(); setLost(true); }, { once: true }); }}>
-    <Scene beer={beer} rig={rig} />
+  const fallback = <SceneFallback beer={beer} hidden={pastRange} onReady={notifyReady} />;
+  return <div className="scene-canvas" aria-hidden="true"><SceneErrorBoundary fallback={fallback}>{lost ? fallback : <Canvas frameloop={asleep ? "never" : "always"} dpr={[1, 1.5]} camera={{ position: [0, .15, 10], fov: 31 }} gl={{ alpha: true, antialias: true, powerPreference: "high-performance" }} fallback={fallback} onCreated={({ gl }) => { notifyReady(); gl.domElement.addEventListener("webglcontextlost", (event) => { event.preventDefault(); setLost(true); }, { once: true }); }}>
+    <Scene beer={beer} rig={rig} reduced={reduced} />
   </Canvas>}</SceneErrorBoundary></div>;
 }

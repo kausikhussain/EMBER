@@ -8,10 +8,11 @@
 
 ## Awaiting configuration
 
-- Optional email provider/serverless endpoint and privacy policy.
+- Optional email provider/serverless endpoint and a reviewed, operator-specific privacy policy.
 - Any final approved brand asset or replacement for the concept social image.
 - Cloudflare headers/caching policy tuned to final assets.
-- Physical-device Safari and Android profiling, and broader accessibility and performance audits.
+- Physical-device Safari and Android profiling, assistive-technology testing, and broader accessibility and performance audits.
+- The remaining original creative specification: scanned ingredient characters, full twin-can intro, two-layer underwater occlusion, realistic condensation, and physically convincing pour/glass work. See `3D_QUALITY_REPORT.md` and `QUALITY_AUDIT.md`.
 
 ## Requires owner action
 

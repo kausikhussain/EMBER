@@ -19,5 +19,5 @@ export const metadata: Metadata = {
 export const viewport: Viewport = { themeColor: "#f2ece1", colorScheme: "light" };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return <html lang="en"><body><noscript><style>{`.preloader{display:none!important}.hero__meta,.hero__buy,.hero__pager,.nav__cart,.nav__burger{display:none!important}`}</style><p style={{ position: "fixed", zIndex: 100, bottom: 0, margin: 0, padding: "1rem", width: "100%", background: "#16120e", color: "#fff" }}>JavaScript is needed for the interactive story and demo cart. The beer details remain available below.</p></noscript>{children}</body></html>;
+  return <html lang="en"><body>{children}</body></html>;
 }

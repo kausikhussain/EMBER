@@ -1,4 +1,10 @@
-@import url('https://fonts.googleapis.com/css2?family=Anybody:wght@400;700;900&family=Big+Shoulders+Display:wght@600;700;800;900&family=Fraunces:ital,wght@0,400;0,600;0,700;1,400;1,600;1,700&family=Fredoka:wght@500;600;700&family=Inter+Tight:wght@400;500;600;700;800&family=Sedgwick+Ave+Display&display=swap');
+@font-face { font-family: "Anybody"; src: url("/fonts/anybody-latin.woff2") format("woff2"); font-style: normal; font-weight: 400 900; font-display: swap; }
+@font-face { font-family: "Big Shoulders Display"; src: url("/fonts/big-shoulders-latin.woff2") format("woff2"); font-style: normal; font-weight: 600 900; font-display: swap; }
+@font-face { font-family: "Fraunces"; src: url("/fonts/fraunces-latin.woff2") format("woff2"); font-style: normal; font-weight: 400 700; font-display: swap; }
+@font-face { font-family: "Fraunces"; src: url("/fonts/fraunces-italic-latin.woff2") format("woff2"); font-style: italic; font-weight: 400 700; font-display: swap; }
+@font-face { font-family: "Fredoka"; src: url("/fonts/fredoka-latin.woff2") format("woff2"); font-style: normal; font-weight: 500 700; font-display: swap; }
+@font-face { font-family: "Inter Tight"; src: url("/fonts/inter-tight-latin.woff2") format("woff2"); font-style: normal; font-weight: 400 800; font-display: swap; }
+@font-face { font-family: "Sedgwick Ave Display"; src: url("/fonts/sedgwick-ave-display-latin.woff2") format("woff2"); font-style: normal; font-weight: 400; font-display: swap; }
 
 :root { --paper: #f2ece1; --ink: #16120e; --accent: #d23a22; --deep: #702014; --ease: cubic-bezier(.16,1,.3,1); }
 * { box-sizing: border-box; }
@@ -46,6 +52,9 @@ button:focus-visible, a:focus-visible, input:focus-visible { outline: 3px solid 
 .stage__sticky { position: sticky; top: 0; min-height: 100svh; overflow: clip; }
 .section-tag { position: absolute; z-index: 5; top: clamp(5.8rem, 9vw, 7rem); left: clamp(1.5rem, 4vw, 4rem); margin: 0; padding: .65rem .95rem; color: currentColor; border-radius: 999px; background: color-mix(in srgb, currentColor 10%, transparent); font-size: .73rem; font-weight: 800; letter-spacing: .14em; }
 .hero { z-index: 1; min-height: 100svh; overflow: clip; background: var(--paper); }
+.hero__fallback { position: absolute; z-index: 4; inset: 19% 0 auto; display: flex; justify-content: center; pointer-events: none; }
+.hero__fallback .mini-can { width: min(17vw, 12rem); height: min(48vh, 27rem); min-width: 7rem; transform: rotate(-8deg); }
+.hero__fallback .mini-can b { font-size: clamp(1.2rem, 3vw, 2.8rem); }
 .hero::before { content: ""; z-index: 0; position: absolute; inset: 0; background: radial-gradient(circle at 50% 43%, #fff 0 7%, transparent 28%), radial-gradient(circle at 9% 0, color-mix(in srgb, var(--accent) 48%, transparent), transparent 48%), radial-gradient(circle at 92% 90%, color-mix(in srgb, var(--accent) 38%, transparent), transparent 46%); }
 .hero__wash { position: absolute; inset: 0; opacity: .68; background: radial-gradient(circle at 50% 50%, transparent 0 19%, color-mix(in srgb, var(--accent) 7%, transparent) 63%, color-mix(in srgb, var(--accent) 38%, transparent) 100%); animation: wash-in .78s var(--ease); }
 @keyframes wash-in { from { opacity: 0; transform: scale(.9); } }
@@ -239,4 +248,108 @@ button:disabled { cursor: not-allowed; }
   .read__beam { top: 50%; }
   .cold__ticker span:nth-child(1) { transform: translateX(-7%); }
   .cold__ticker span:nth-child(2) { transform: translateX(8%); }
+}
+
+/* Keep the large wordmark and tasting notes within their containers at every width. */
+.footer__brand { font-size: clamp(4rem, 13.5vw, 14rem); white-space: nowrap; }
+.hero__hint { left: auto; right: clamp(1.6rem, 4vw, 4rem); transform: none; }
+.skip-link { position: fixed; z-index: 80; top: .75rem; left: 1rem; padding: .8rem 1rem; color: #fff; border-radius: .5rem; background: #17120e; font-weight: 800; transform: translateY(-200%); }
+.skip-link:focus { transform: translateY(0); }
+.product-card__back { gap: 1rem; }
+.product-card__back button { min-height: 2.75rem; }
+.product-card__back button:last-child { color: #fff; border: 1px solid rgba(255,255,255,.75); background: rgba(0,0,0,.2); }
+.splat, .splat--0 { width: 12rem; padding: 1.5rem; color: #fffaf0; background: color-mix(in srgb, var(--splat) 55%, #16120e); }
+.splat b { max-width: 100%; font-size: clamp(1rem, 1.4vw, 1.35rem); line-height: 1; }
+.splat p { max-width: 100%; }
+
+@media (max-width: 900px) {
+  .dive__copy { top: 23%; left: 7%; width: 86%; }
+  .dive__copy h2 { font-size: clamp(2.8rem, 11vw, 4.1rem); }
+  .dive__copy > p:last-child { max-width: 31rem; font-size: .95rem; }
+
+  .flavour__copy { top: 17%; left: 7%; right: auto; width: 86%; }
+  .flavour__copy h2 { font-size: clamp(2.45rem, 10vw, 4rem); }
+  .flavour__copy p { max-width: 31rem; margin: .55rem 0; font-size: .9rem; line-height: 1.35; }
+  .flavour__copy > em { font-size: 1.05rem; }
+  .flavour__notes { inset: auto 4% 16% 4%; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .4rem; }
+  .splat, .splat--0, .splat--1, .splat--2 { position: relative; inset: auto; width: auto; min-width: 0; min-height: 6.5rem; aspect-ratio: auto; padding: .65rem .5rem; border-radius: .85rem; clip-path: none; }
+  .splat b { width: 118%; max-width: none; margin-left: -9%; font-size: clamp(.8rem, 3.2vw, 1rem); letter-spacing: -.03em; overflow-wrap: normal; white-space: nowrap; transform: scaleX(.85); }
+  .splat p { margin-top: .3rem; font-size: .7rem; line-height: 1.2; }
+  .wind { bottom: 5%; }
+
+  .cold__copy { right: 6%; bottom: 16%; width: 42%; }
+  .cold__copy h2 { font-size: clamp(2.1rem, 8vw, 3.6rem); }
+  .cold__copy > p:last-child { font-size: .9rem; line-height: 1.4; }
+  .footer__brand { font-size: 13.7vw; }
+}
+
+/* Legibility and finishing details across the story. */
+.ingredient--1 {
+  position: absolute;
+  color: transparent;
+  background: radial-gradient(circle at 32% 23%, #ffd197 0, color-mix(in srgb, var(--accent) 65%, #b66329) 40%, var(--deep) 100%);
+  border: 1px solid color-mix(in srgb, var(--deep) 65%, #fff);
+}
+.ingredient--1::before {
+  content: "";
+  position: absolute;
+  top: 28%;
+  left: 25%;
+  width: 54%;
+  height: 27%;
+  background: radial-gradient(circle at 58% 52%, #21140e 0 18%, #fffaf0 20% 37%, #23160f 39% 48%, transparent 50%) left center / 50% 100% no-repeat,
+    radial-gradient(circle at 58% 52%, #21140e 0 18%, #fffaf0 20% 37%, #23160f 39% 48%, transparent 50%) right center / 50% 100% no-repeat;
+}
+.ingredient--1::after {
+  content: "";
+  position: absolute;
+  left: 42%;
+  top: 63%;
+  width: 24%;
+  height: 13%;
+  border-bottom: 3px solid #24160f;
+  border-radius: 0 0 50% 50%;
+}
+.hero__buy strong, .hero__arrow, .hero__pager small { color: var(--deep); }
+.hero__arrow { border-color: var(--deep); }
+.hero__arrow:hover { color: #fff; background: var(--deep); }
+.hero__meta > span { background: var(--deep); }
+.hero__buy button { background: var(--deep); box-shadow: .25rem .25rem 0 var(--accent); }
+.nav__cart { background: linear-gradient(100deg, var(--deep), var(--accent)) !important; }
+.shop__checkout { color: #24130d; }
+.flavour__copy > em {
+  display: inline-block;
+  padding: .18rem .5rem;
+  color: var(--deep);
+  border-radius: .3rem;
+  background: #fff5e7;
+}
+.splat p { font-size: .8rem; line-height: 1.3; }
+.pour__meter strong { line-height: 1; }
+.pour__meter > span { margin-top: .65rem; }
+.carrier__slot .mini-can { animation: carrier-arrival .48s cubic-bezier(.2,.8,.2,1) both; }
+.carrier:has(.carrier__slot:nth-of-type(6):not(:disabled)) { filter: drop-shadow(0 1.3rem 1rem rgba(255,153,73,.28)); }
+@keyframes carrier-arrival {
+  0% { opacity: 0; transform: translateY(-2.2rem) rotate(-12deg) scale(.78); }
+  70% { opacity: 1; transform: translateY(.2rem) rotate(2deg) scale(1.03); }
+  100% { transform: translateY(0) rotate(0) scale(1); }
+}
+
+@media (min-width: 901px) {
+  .shop__choices button { min-height: 8.5rem; padding-bottom: 1.2rem; }
+  .shop__choices small { color: #fff8e7; font-size: .75rem; }
+  .shop__choices i { bottom: -.85rem; }
+}
+
+@media (max-width: 900px) {
+  .shop { padding-top: 5rem; }
+  .splat, .splat--0, .splat--1, .splat--2 { min-height: 7.15rem; }
+  .splat b { width: auto; max-width: 100%; margin: 0; font-family: "Inter Tight", Arial, sans-serif; font-size: .82rem; font-weight: 800; white-space: normal; transform: none; }
+  .splat p { font-size: .82rem; line-height: 1.25; }
+  .pour__meter strong { line-height: .95; }
+  .pour__meter > span { margin-top: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .carrier__slot .mini-can { animation: none; }
 }

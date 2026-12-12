@@ -16,6 +16,7 @@ npm run test
 ```
 
 `npm run build` produces `out/` for static Cloudflare hosting. The Site manifest is in `.openai/hosting.json`.
+Run `npm run start` after the build to serve the export locally. To select port 3001 in PowerShell, run `$env:PORT = '3001'` first.
 
 ## Deployment
 
@@ -23,7 +24,9 @@ Deploy only the generated `out/` directory. Before public release, configure the
 
 ## Tests
 
-Playwright covers hero keyboard selection, local demo-cart mutation, and mobile menu accessibility. Install the Playwright Chromium browser when prompted, then run `npm run test`.
+Playwright covers hero and menu keyboard navigation, product details, the six-pack and persistent demo cart, scroll behavior, WebGL fallback, privacy pages, and local font loading. Run `npx playwright install chromium` once if the browser is not installed, then run `npm run test`.
+
+For repeatable local profiling, start the built export on port 3001 and run `npm run profile`. The script writes an automated Chromium trace and heap samples to `outputs/performance/`. See `docs/PERFORMANCE_REPORT.md` for limitations and measured results.
 
 ## Licensing and fictional status
 

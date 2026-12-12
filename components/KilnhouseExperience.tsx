@@ -1,12 +1,22 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Component, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import dynamic from "next/dynamic";
 import Lenis from "lenis";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { beers, formatINR, packPrice } from "@/data/beers";
 import { cartTotals, packSubtotal as getPackSubtotal, useKilnhouseStore } from "@/store/useKilnhouseStore";
-import { SceneCanvas, type StoryRig, type StoryStage } from "@/three/SceneCanvas";
+import type { StoryRig, StoryStage } from "@/three/SceneCanvas";
+
+const SceneCanvas = dynamic(() => import("@/three/SceneCanvas").then((module) => module.SceneCanvas), { ssr: false });
+
+class SceneChunkBoundary extends Component<{ children: ReactNode; onFailure: () => void }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  componentDidCatch() { this.props.onFailure(); }
+  render() { return this.state.failed ? null : this.props.children; }
+}
 
 gsap.registerPlugin(ScrollTrigger);
 
@@ -24,6 +34,7 @@ function useStoryDirector(rig: React.MutableRefObject<StoryRig>, onNav: (nav: st
     const lenis = new Lenis({ lerp: reduced ? 1 : 0.085, wheelMultiplier: 0.95, smoothWheel: !reduced, syncTouch: false });
     let previous = window.scrollY;
     let previousTime = performance.now();
+    let lastWindUpdate = 0;
     let viewportHeight = window.innerHeight;
     let currentStage: StoryStage = "hero";
     const stageTops = new Map<StoryStage, { top: number; height: number; node: HTMLElement }>();
@@ -62,7 +73,18 @@ function useStoryDirector(rig: React.MutableRefObject<StoryRig>, onNav: (nav: st
       }
       ScrollTrigger.update();
     };
-    const ticker = (time: number) => lenis.raf(time * 1000);
+    const ticker = (time: number, deltaMs: number) => {
+      lenis.raf(time * 1000);
+      if (performance.now() - previousTime > 40) {
+        rig.current.scrollVelocity *= Math.exp(-Math.min(deltaMs, 100) * 0.008);
+        if (Math.abs(rig.current.scrollVelocity) < 0.5) rig.current.scrollVelocity = 0;
+      }
+      if (rig.current.stage === "flavour" && time - lastWindUpdate >= 0.1) {
+        const wind = document.querySelector<HTMLElement>("[data-wind-speed]");
+        if (wind) wind.textContent = (24.4 + Math.min(63, Math.abs(rig.current.scrollVelocity) * 0.025)).toFixed(1);
+        lastWindUpdate = time;
+      }
+    };
     gsap.ticker.lagSmoothing(0);
     gsap.ticker.add(ticker, true);
     lenis.on("scroll", ({ scroll }) => update(scroll));
@@ -76,35 +98,48 @@ function useStoryDirector(rig: React.MutableRefObject<StoryRig>, onNav: (nav: st
 
 function MiniCan({ beerId, compact = false }: { beerId: string; compact?: boolean }) {
   const beer = beers.find((item) => item.id === beerId) ?? beers[0];
-  return <span className={`mini-can ${compact ? "mini-can--compact" : ""}`} style={{ "--can": beer.label, "--ink": beer.accent } as React.CSSProperties}><span>KILN</span><b>{beer.short}</b><i /></span>;
+  return <span aria-hidden="true" className={`mini-can ${compact ? "mini-can--compact" : ""}`} style={{ "--can": beer.label, "--ink": beer.accent } as React.CSSProperties}><span>KILN</span><b>{beer.short}</b><i /></span>;
 }
 
 function CanBadge() {
   return <span className="brand-can" aria-hidden="true"><span>Kiln</span><strong>house</strong><i /></span>;
 }
 
-function Preloader({ done }: { done: () => void }) {
-  const [progress, setProgress] = useState(0);
+function Preloader({ done, readyCount }: { done: () => void; readyCount: number }) {
   const [closing, setClosing] = useState(false);
+  const started = useRef(0);
+  const finished = useRef(false);
+  const exitTimer = useRef(0);
+  const progress = readyCount * 50;
+  const finish = useCallback(() => {
+    if (finished.current) return;
+    finished.current = true;
+    setClosing(true);
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    exitTimer.current = window.setTimeout(done, reduced ? 50 : 550);
+  }, [done]);
   useEffect(() => {
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (reduced) { setProgress(100); const short = window.setTimeout(() => { setClosing(true); window.setTimeout(done, 250); }, 300); return () => window.clearTimeout(short); }
-    const start = performance.now();
-    let frame = 0;
-    const step = (now: number) => { const next = Math.min(100, Math.round((1 - Math.exp(-(now - start) / 880)) * 108)); setProgress(next); if (next < 100) frame = requestAnimationFrame(step); else { window.setTimeout(() => { setClosing(true); window.setTimeout(done, 700); }, 480); } };
-    frame = requestAnimationFrame(step); return () => cancelAnimationFrame(frame);
-  }, [done]);
-  return <div className={`preloader ${closing ? "preloader--closing" : ""}`} role="status" aria-live="polite">
+    started.current = performance.now();
+    const deadline = window.setTimeout(finish, reduced ? 900 : 2400);
+    return () => { window.clearTimeout(deadline); window.clearTimeout(exitTimer.current); };
+  }, [finish]);
+  useEffect(() => {
+    if (readyCount < 2) return;
+    const elapsed = performance.now() - started.current;
+    const timer = window.setTimeout(finish, Math.max(0, 550 - elapsed));
+    return () => window.clearTimeout(timer);
+  }, [finish, readyCount]);
+  return <div className={`preloader ${closing ? "preloader--closing" : ""}`}>
     <div className="preloader__pair"><CanBadge /><CanBadge /></div>
-    <p className="eyebrow">{progress < 78 ? "Chilling the cans" : progress < 100 ? "Cracking one open" : "Cheers!"}</p>
-    <div className="preloader__count">{String(progress).padStart(2, "0")}<sup>%</sup></div>
-    <div className="progress"><i style={{ transform: `scaleX(${progress / 100})` }} /></div>
+    <p className="eyebrow" role="status">{closing && readyCount < 2 ? "Getting everything ready" : progress < 50 ? "Preparing the experience" : progress < 100 ? "Cracking one open" : "Cheers!"}</p>
+    <div className="preloader__count" aria-hidden="true">{String(progress).padStart(2, "0")}<sup>%</sup></div>
+    <div className="progress" aria-hidden="true"><i style={{ transform: `scaleX(${progress / 100})` }} /></div>
   </div>;
 }
 
 export function KilnhouseExperience() {
   const active = useKilnhouseStore((state) => state.active);
-  const direction = useKilnhouseStore((state) => state.direction);
   const setActive = useKilnhouseStore((state) => state.setActive);
   const next = useKilnhouseStore((state) => state.next);
   const add = useKilnhouseStore((state) => state.add);
@@ -118,14 +153,19 @@ export function KilnhouseExperience() {
   const setQuantity = useKilnhouseStore((state) => state.setQuantity);
   const setPackQuantity = useKilnhouseStore((state) => state.setPackQuantity);
   const [entered, setEntered] = useState(false);
+  const [fontsReady, setFontsReady] = useState(false);
+  const [sceneReady, setSceneReady] = useState(false);
+  const [sceneFailed, setSceneFailed] = useState(false);
+  const [hydrated, setHydrated] = useState(false);
   const [nav, setNav] = useState("Beers");
   const [menuOpen, setMenuOpen] = useState(false);
   const [openCard, setOpenCard] = useState<string | null>(null);
   const [pack, setPack] = useState<string[]>([]);
-  const [flying, setFlying] = useState<string | null>(null);
   const heroTouch = useRef<{ x: number; y: number } | null>(null);
   const cartDrawer = useRef<HTMLElement>(null);
   const cartButton = useRef<HTMLButtonElement>(null);
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const mobileMenu = useRef<HTMLElement>(null);
   const rig = useRef<StoryRig>({ stage: "hero", progress: 0, scrollVelocity: 0, active: 0 });
   const beer = beers[active];
   const totals = cartTotals(cart, packs);
@@ -134,8 +174,13 @@ export function KilnhouseExperience() {
   const packSubtotal = getPackSubtotal(pack);
   const packFinal = pack.length === 6 ? packPrice(packSubtotal) : 0;
   const setCurrentNav = useCallback((value: string) => setNav(value), []);
+  const finishIntro = useCallback(() => setEntered(true), []);
+  const finishScene = useCallback(() => setSceneReady(true), []);
+  const failScene = useCallback(() => { setSceneFailed(true); setSceneReady(true); }, []);
   useStoryDirector(rig, setCurrentNav);
 
+  useEffect(() => { setHydrated(true); }, []);
+  useEffect(() => { let mounted = true; document.fonts.ready.then(() => { if (mounted) setFontsReady(true); }).catch(() => { if (mounted) setFontsReady(true); }); return () => { mounted = false; }; }, []);
   useEffect(() => { rig.current.active = active; document.documentElement.style.setProperty("--accent", beer.accent); document.documentElement.style.setProperty("--deep", beer.deep); }, [active, beer]);
   useEffect(() => { if (!toast) return; const timer = window.setTimeout(() => setToast(null), 2400); return () => window.clearTimeout(timer); }, [setToast, toast]);
   useEffect(() => {
@@ -163,6 +208,20 @@ export function KilnhouseExperience() {
     return () => { document.removeEventListener("keydown", trapFocus); (previousFocus ?? cartButton.current)?.focus(); };
   }, [cartOpen]);
   useEffect(() => {
+    if (!menuOpen) return;
+    const menu = mobileMenu.current;
+    menu?.querySelector<HTMLButtonElement>("button")?.focus();
+    const trapFocus = (event: KeyboardEvent) => {
+      if (event.key !== "Tab" || !menu) return;
+      const items = [menuButton.current, ...menu.querySelectorAll<HTMLButtonElement>("button")].filter((item): item is HTMLButtonElement => !!item);
+      if (!items.length) return;
+      if (event.shiftKey && document.activeElement === items[0]) { event.preventDefault(); items[items.length - 1].focus(); }
+      else if (!event.shiftKey && document.activeElement === items[items.length - 1]) { event.preventDefault(); items[0].focus(); }
+    };
+    document.addEventListener("keydown", trapFocus);
+    return () => { document.removeEventListener("keydown", trapFocus); if (!useKilnhouseStore.getState().cartOpen) menuButton.current?.focus(); };
+  }, [menuOpen]);
+  useEffect(() => {
     if (!cartOpen && !menuOpen) return;
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
@@ -170,31 +229,55 @@ export function KilnhouseExperience() {
   }, [cartOpen, menuOpen]);
 
   const scrollTo = (id: string) => { document.getElementById(id)?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" }); setMenuOpen(false); };
-  const addWithFlight = (id: string, source?: HTMLElement) => { setFlying(id); window.setTimeout(() => { add(id); setFlying(null); }, source ? 550 : 0); };
+  const addWithFlight = (id: string, source?: HTMLElement) => {
+    const product = beers.find((item) => item.id === id);
+    const destination = cartButton.current;
+    if (product && source && destination && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      const from = source.getBoundingClientRect();
+      const to = destination.getBoundingClientRect();
+      const x0 = from.left + from.width / 2, y0 = from.top + from.height / 2;
+      const x2 = to.left + to.width / 2, y2 = to.top + to.height / 2;
+      const x1 = x0 + (x2 - x0) * .35, y1 = Math.min(y0, y2) - Math.min(180, Math.abs(y2 - y0) * .25 + 60);
+      const token = document.createElement("span");
+      token.setAttribute("aria-hidden", "true");
+      Object.assign(token.style, { position: "fixed", zIndex: "60", left: "0", top: "0", width: "24px", height: "46px", border: "2px solid #ddd8cc", borderRadius: "6px", background: `linear-gradient(90deg, #d8d8d3, ${product.label} 25%, ${product.deep} 80%, #a4a29c)`, boxShadow: "0 6px 12px #0004", pointerEvents: "none" });
+      document.body.appendChild(token);
+      const frames = [0, .25, .5, .75, 1].map((t) => {
+        const x = (1 - t) ** 2 * x0 + 2 * (1 - t) * t * x1 + t ** 2 * x2;
+        const y = (1 - t) ** 2 * y0 + 2 * (1 - t) * t * y1 + t ** 2 * y2;
+        return { transform: `translate(${x - 12}px, ${y - 23}px) rotate(${Math.sin(Math.PI * t) * 20}deg) scale(${1 - .7 * t})`, opacity: t === 1 ? 0 : 1 };
+      });
+      try { token.animate(frames, { duration: 650, easing: "ease-in", fill: "forwards" }).finished.catch(() => {}).finally(() => token.remove()); }
+      catch { token.remove(); }
+    }
+    add(id);
+  };
   const submitPack = () => { if (pack.length !== 6) { setToast(`Pick ${6 - pack.length} more can${6 - pack.length === 1 ? "" : "s"} for your six-pack`); return; } if (!addPackToCart(pack)) { setToast("Couldn’t add that six-pack. Please try again."); return; } setToast(`Your six-pack is in the cart — ${formatINR(packFinal)}`); setPack([]); };
 
   return <div className="site-shell" style={{ "--accent": beer.accent, "--deep": beer.deep } as React.CSSProperties}>
-    {!entered && <Preloader done={() => setEntered(true)} />}
-    <SceneCanvas beer={beer} rig={rig} />
-    <header className={`nav ${menuOpen ? "nav--menu" : ""}`}>
-      <button className="nav__brand" onClick={() => scrollTo("hero")} aria-label="Go to Kilnhouse home"><CanBadge /><span>KILN<b>HOUSE</b></span></button>
-      <nav aria-label="Primary navigation">{Object.entries(navTargets).map(([label, target]) => <button className={nav === label ? "is-active" : ""} onClick={() => scrollTo(target)} key={label}>{label}</button>)}</nav>
-      <button ref={cartButton} className="nav__cart" onClick={() => setCartOpen(true)} aria-haspopup="dialog" aria-expanded={cartOpen}>Cart <b>{cartCount}</b></button>
-      <button className="nav__burger" onClick={() => setMenuOpen((value) => !value)} aria-label="Toggle navigation" aria-expanded={menuOpen}><i /><i /></button>
+    <noscript><style>{`.site-shell > :not(noscript){display:none!important}.nojs{display:block!important;max-width:76rem;margin:auto;padding:2rem clamp(1.25rem,5vw,4rem);font-family:Arial,sans-serif}.nojs h1{margin:.5rem 0;font-size:clamp(3rem,12vw,8rem);line-height:.9;letter-spacing:-.06em}.nojs__intro{max-width:42rem;line-height:1.6}.nojs__grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr));gap:1rem;margin:3rem 0}.nojs article{padding:1.4rem;border-radius:1rem;background:#fffaf2;border-top:.4rem solid var(--beer);box-shadow:0 .5rem 1.5rem #16120e15}.nojs article h2{margin:.3rem 0;font-size:2rem}.nojs article p{line-height:1.5}.nojs__details{font-size:.85rem;font-weight:bold;letter-spacing:.04em}.nojs footer{padding-top:1.5rem;border-top:1px solid #b9a99a;line-height:1.6}.nojs a{color:#842e1e}`}</style><main className="nojs"><p>FICTIONAL BREWERY CONCEPT · BENGALURU</p><h1>KILNHOUSE</h1><p className="nojs__intro">One can. One scroll. One story. JavaScript is needed for the interactive experience and demo cart; the full beer range is available below.</p><div className="nojs__grid">{beers.map((item) => <article key={item.id} style={{ "--beer": item.accent } as React.CSSProperties}><p className="nojs__details">{item.style.toUpperCase()}</p><h2>{item.name}</h2><p>{item.description}</p><p className="nojs__details">{item.abv} ABV · {item.ibu} IBU · 500 ML · {formatINR(item.price)}</p><p>Serving temperature: {item.serve}°C</p></article>)}</div><footer><p>Fictional portfolio concept. No payment, ordering, or delivery is offered.</p><p>Please drink responsibly. For adults of legal drinking age only.</p><p><a href="/legal/">Legal &amp; credits</a> · <a href="/privacy/">Privacy</a></p></footer></main></noscript>
+    {!entered && <Preloader done={finishIntro} readyCount={Number(fontsReady) + Number(sceneReady)} />}
+    <a className="skip-link" href="#main-content" tabIndex={hydrated && !entered ? -1 : undefined}>Skip to main content</a>
+    <SceneChunkBoundary onFailure={failScene}><SceneCanvas beer={beer} rig={rig} onReady={finishScene} /></SceneChunkBoundary>
+    <header inert={hydrated && !entered} className={`nav ${menuOpen ? "nav--menu" : ""}`}>
+      <button className="nav__brand" onClick={() => scrollTo("hero")} aria-label="Kilnhouse, go to home"><CanBadge /><span>KILN<b>HOUSE</b></span></button>
+      <nav aria-label="Primary navigation">{Object.entries(navTargets).map(([label, target]) => <button className={nav === label ? "is-active" : ""} aria-current={nav === label ? "location" : undefined} onClick={() => scrollTo(target)} key={label}>{label}</button>)}</nav>
+      <button ref={cartButton} className="nav__cart" onClick={() => { setMenuOpen(false); setCartOpen(true); }} aria-haspopup="dialog" aria-expanded={cartOpen}>Cart <b>{cartCount}</b></button>
+      <button ref={menuButton} className="nav__burger" onClick={() => setMenuOpen((value) => !value)} aria-label="Toggle navigation" aria-controls="mobile-navigation" aria-expanded={menuOpen}><i /><i /></button>
     </header>
-    <div className={`mobile-menu ${menuOpen ? "mobile-menu--open" : ""}`} aria-hidden={!menuOpen} inert={!menuOpen}>{Object.entries(navTargets).map(([label, target], index) => <button onClick={() => scrollTo(target)} key={label}><small>0{index + 1}</small>{label}</button>)}</div>
+    <nav ref={mobileMenu} id="mobile-navigation" aria-label="Mobile navigation" className={`mobile-menu ${menuOpen ? "mobile-menu--open" : ""}`} aria-hidden={!menuOpen} inert={!menuOpen}>{Object.entries(navTargets).map(([label, target], index) => <button onClick={() => scrollTo(target)} key={label}><small aria-hidden="true">0{index + 1}</small>{label}</button>)}</nav>
     <div className={`toast ${toast ? "toast--show" : ""}`} role="status"><i />{toast}</div>
-    {flying && <div className="flying-can"><MiniCan beerId={flying} compact /></div>}
-    <main aria-busy={!entered} inert={menuOpen || cartOpen}>
+    <main id="main-content" tabIndex={-1} aria-busy={hydrated && !entered} inert={(hydrated && !entered) || menuOpen || cartOpen}>
       <section id="hero" data-stage="hero" className="hero stage" onTouchStart={(event) => { const touch = event.touches[0]; heroTouch.current = { x: touch.clientX, y: touch.clientY }; }} onTouchEnd={(event) => { const start = heroTouch.current; const touch = event.changedTouches[0]; heroTouch.current = null; if (!start || !touch || (event.target as HTMLElement).closest("button")) return; const dx = touch.clientX - start.x; const dy = touch.clientY - start.y; if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.25) next(dx < 0 ? 1 : -1); }}>
+        {sceneFailed && <div className="hero__fallback" aria-hidden="true"><MiniCan beerId={beer.id} /></div>}
         <div className="hero__wash" key={beer.id} />
         <div className="hero__swipes" aria-hidden="true"><i /><i /><i /><i /></div>
         <h1 className="hero__name" key={`name-${beer.id}`}>{beer.name}</h1>
         <div className="hero__garnish" aria-hidden="true">{beer.ingredients.map((ingredient, index) => <span className={`ingredient ingredient--${index}`} key={ingredient}>{ingredient === "hop" ? "✦" : ingredient === "grapefruit" ? "◒" : ingredient === "lime" ? "◐" : ingredient === "coffee" ? "●" : ingredient === "mango" ? "◓" : ingredient === "kokum" ? "✹" : "✿"}</span>)}</div>
-        <button className="hero__arrow hero__arrow--prev" onClick={() => next(-1)} aria-label="Previous beer">Prev</button>
+        <button className="hero__arrow hero__arrow--prev" onClick={() => next(-1)} aria-label="Previous beer">Previous</button>
         <button className="hero__arrow hero__arrow--next" onClick={() => next(1)} aria-label="Next beer">Next</button>
-        <div className="hero__meta"><span>0{active + 1}</span><em>{beer.style}</em><p>{beer.description}</p><b>{beer.abv} ABV · {beer.ibu} IBU · 500 ML</b></div>
-        <div className="hero__pager" role="tablist" aria-label="Beer selection">{beers.map((item, index) => <button key={item.id} role="tab" aria-selected={active === index} aria-label={`Select ${item.name}`} className={active === index ? "is-active" : ""} onClick={() => setActive(index, index > active ? 1 : -1)} />)}<small>0{active + 1} / 06</small></div>
+        <div id="beer-panel" className="hero__meta" role="tabpanel" aria-labelledby={`beer-tab-${beer.id}`}><span>0{active + 1}</span><em>{beer.style}</em><p>{beer.description}</p><b>{beer.abv} ABV · {beer.ibu} IBU · 500 ML</b></div>
+        <div className="hero__pager" role="tablist" aria-label="Beer selection" onKeyDown={(event) => { let target: number | null = null; if (event.key === "ArrowLeft") target = (active + beers.length - 1) % beers.length; if (event.key === "ArrowRight") target = (active + 1) % beers.length; if (event.key === "Home") target = 0; if (event.key === "End") target = beers.length - 1; if (target !== null) { event.preventDefault(); event.stopPropagation(); setActive(target); document.getElementById(`beer-tab-${beers[target].id}`)?.focus(); } }}>{beers.map((item, index) => <button key={item.id} id={`beer-tab-${item.id}`} role="tab" tabIndex={active === index ? 0 : -1} aria-selected={active === index} aria-controls="beer-panel" aria-label={`Select ${item.name}`} className={active === index ? "is-active" : ""} onClick={() => setActive(index, index > active ? 1 : -1)} />)}<small aria-hidden="true">0{active + 1} / 06</small></div>
         <div className="hero__buy"><strong>{formatINR(beer.price)}</strong><button onClick={(event) => addWithFlight(beer.id, event.currentTarget)}>Add to cart <b>+</b></button></div>
         <p className="hero__hint">Swipe the story <span>↓</span></p>
       </section>
@@ -218,11 +301,11 @@ export function KilnhouseExperience() {
         <p className="section-tag">(05) THE PERFECT POUR</p><p className="pour__outline" aria-hidden="true">POUR</p><div className="pour__copy"><h2>POUR IT LIKE <em>you mean it</em></h2><ol><li><b>01</b> Tilt the glass to 45°</li><li><b>02</b> Pour down the side</li><li><b>03</b> Straighten up for the head</li></ol></div><div className="pour__meter"><span>FILL</span><strong><span data-pour-fill>0</span><sup>%</sup></strong><span>HEAD</span><strong><span data-pour-head>0.0</span><sup>cm</sup></strong><em>{beer.name.toLowerCase()}, in the glass</em></div><div className="pour__counter" /></div></section>
 
       <section id="range" data-stage="range" className="range stage"><div className="range__heading"><p className="section-tag">(06) THE RANGE</p><h2>THE <em>line-up</em></h2><p>Six cans. One brewery. Zero filler.</p></div><div className="range__grid">{beers.map((item, index) => <article className={`product-card ${openCard === item.id ? "product-card--open" : ""} ${item.id === beer.id ? "product-card--active" : ""}`} style={{ "--product": item.label, "--product-deep": item.deep } as React.CSSProperties} key={item.id}>
-          <button className="product-card__face" onClick={() => { setActive(index); setOpenCard((current) => current === item.id ? null : item.id); }} aria-expanded={openCard === item.id}><h3>{item.name}</h3><MiniCan beerId={item.id} /><span className="product-card__friend" aria-hidden="true">●</span><strong>{formatINR(item.price)}</strong><i>+</i></button>
-          <div className="product-card__back"><p>{item.style}</p><div><b>{item.abv}</b><b>{item.ibu} IBU</b><b>{item.serve}°C</b></div><button onClick={(event) => addWithFlight(item.id, event.currentTarget)}>Add {formatINR(item.price)}</button></div>
+          <button id={`card-face-${item.id}`} className="product-card__face" onClick={() => { setActive(index); setOpenCard(item.id); requestAnimationFrame(() => document.getElementById(`card-close-${item.id}`)?.focus()); }} aria-expanded={openCard === item.id} aria-controls={`card-details-${item.id}`} aria-label={`${item.name} ${formatINR(item.price)}, view ${item.style} details`}><h3>{item.name}</h3><MiniCan beerId={item.id} /><span className="product-card__friend" aria-hidden="true">●</span><strong>{formatINR(item.price)}</strong><i aria-hidden="true">+</i></button>
+          <div id={`card-details-${item.id}`} className="product-card__back" inert={openCard !== item.id}><p>{item.style}</p><div><b>{item.abv}</b><b>{item.ibu} IBU</b><b>{item.serve}°C</b></div><button onClick={(event) => addWithFlight(item.id, event.currentTarget)}>Add {formatINR(item.price)}</button><button id={`card-close-${item.id}`} onClick={() => { setOpenCard(null); requestAnimationFrame(() => document.getElementById(`card-face-${item.id}`)?.focus()); }} aria-label={`Close ${item.name} details`}>Close</button></div>
         </article>)}</div></section>
 
-      <section id="shop" data-stage="shop" className="shop stage"><div className="shop__panel"><div className="shop__heading"><p className="script">can’t pick one?</p><h2>BUILD YOUR <strong>6</strong> PACK <em>your mix, your way.</em></h2><p>Pick any six and make the carrier your own. This is a fictional demo cart.</p></div><div className="shop__choices">{beers.map((item) => <button key={item.id} onClick={() => { if (pack.length >= 6) { setToast("Your carrier is full. Remove a can to change your mix."); return; } setPack((current) => [...current, item.id]); }} aria-label={`Add ${item.name} to pack`}><MiniCan beerId={item.id} compact /><b>{item.name}</b><small>{formatINR(item.price)}</small><i>+</i></button>)}</div><div className="carrier" aria-label={`${pack.length} cans in your six-pack`}><div className="carrier__handle" />{Array.from({ length: 6 }, (_, index) => <button className="carrier__slot" onClick={() => setPack((current) => current.filter((_, packIndex) => packIndex !== index))} key={index} disabled={!pack[index]} aria-label={pack[index] ? `Remove ${beers.find((item) => item.id === pack[index])?.name} from pack` : "Empty carrier slot"}>{pack[index] && <MiniCan beerId={pack[index]} compact />}</button>)}<b>THE KILNHOUSE SIX</b></div><div className="shop__actions"><button onClick={() => setPack((current) => [...current, ...beers.map((item) => item.id).filter((id) => !current.includes(id))].slice(0, 6))}>One of each</button><button onClick={() => setPack((current) => [...current, ...Array.from({ length: 6 - current.length }, () => beers[Math.floor(Math.random() * beers.length)].id)])}>Surprise me</button><button onClick={() => setPack([])}>Empty it</button></div><div className="shop__pricing" aria-live="polite"><span>Regular total <b>{formatINR(packSubtotal)}</b></span><span>Six-pack price <b>{pack.length === 6 ? formatINR(packFinal) : "—"}</b></span><span>You save <b>{pack.length === 6 ? formatINR(packSubtotal - packFinal) : "—"}</b></span></div><button className="shop__checkout" onClick={submitPack}><span>ADD THE SIX-PACK</span>{pack.length === 6 ? <strong>{formatINR(packFinal)}</strong> : <strong>{pack.length} / 6</strong>}</button></div></section>
+      <section id="shop" data-stage="shop" className="shop stage"><div className="shop__panel"><div className="shop__heading"><p className="script">can’t pick one?</p><h2>BUILD YOUR <strong>6</strong> PACK <em>your mix, your way.</em></h2><p>Pick any six and make the carrier your own. This is a fictional demo cart.</p></div><div className="shop__choices">{beers.map((item) => <button key={item.id} onClick={() => { if (pack.length >= 6) { setToast("Your carrier is full. Remove a can to change your mix."); return; } setPack((current) => [...current, item.id]); }} aria-label={`Add ${item.name} ${formatINR(item.price)} to pack`}><MiniCan beerId={item.id} compact /><b>{item.name}</b><small>{formatINR(item.price)}</small><i aria-hidden="true">+</i></button>)}</div><div className="carrier" aria-label={`${pack.length} cans in your six-pack`}><div className="carrier__handle" />{Array.from({ length: 6 }, (_, index) => <button className="carrier__slot" onClick={() => setPack((current) => current.filter((_, packIndex) => packIndex !== index))} key={index} disabled={!pack[index]} aria-label={pack[index] ? `Remove ${beers.find((item) => item.id === pack[index])?.name} from pack` : "Empty carrier slot"}>{pack[index] && <MiniCan beerId={pack[index]} compact />}</button>)}<b>THE KILNHOUSE SIX</b></div><div className="shop__actions"><button onClick={() => setPack((current) => [...current, ...beers.map((item) => item.id).filter((id) => !current.includes(id))].slice(0, 6))}>One of each</button><button onClick={() => setPack((current) => [...current, ...Array.from({ length: 6 - current.length }, () => beers[Math.floor(Math.random() * beers.length)].id)])}>Surprise me</button><button onClick={() => setPack([])}>Empty it</button></div><div className="shop__pricing" aria-live="polite"><span>Regular total <b>{formatINR(packSubtotal)}</b></span><span>Six-pack price <b>{pack.length === 6 ? formatINR(packFinal) : "—"}</b></span><span>You save <b>{pack.length === 6 ? formatINR(packSubtotal - packFinal) : "—"}</b></span></div><button className="shop__checkout" onClick={submitPack}><span>ADD THE SIX-PACK</span>{pack.length === 6 ? <strong>{formatINR(packFinal)}</strong> : <strong>{pack.length} / 6</strong>}</button></div></section>
 
       <footer id="footer" data-stage="footer" className="footer stage"><div className="footer__top"><div><p className="script">fresh drops, first</p><h2>GET ON THE <em>CAN</em> LIST</h2><div className="newsletter"><input aria-label="Email address" type="email" placeholder="Coming soon" disabled /><button disabled title="Newsletter is not available yet">Join</button></div><p className="footer__note">The can list isn’t open yet. No email addresses are collected.</p></div><div className="footer__details"><div><small>THE IDEA</small><p>Six distinct beers. One continuous story.</p></div><div><small>THE PLACE</small><p>Inspired by the creative spirit of Bengaluru.</p></div><div><small>THE PROJECT</small><p>A fictional brewery made for curious minds.</p></div></div></div><p className="footer__brand">KILNHOUSE</p><div className="footer__bottom"><span>© 2026 Kilnhouse · Fictional portfolio concept.</span><span><a href="/legal/">Legal &amp; credits</a> · <a href="/privacy/">Privacy</a></span><span>Please drink responsibly. For adults of legal drinking age only.</span><button onClick={() => scrollTo("hero")}>Back to top</button></div></footer>
     </main>

@@ -3,6 +3,7 @@ node_modules/
 out/
 test-results/
 playwright-report/
+outputs/
 *.tsbuildinfo
 kilnhouse-production.tar.gz
 .git.failed-deploy-backup/
